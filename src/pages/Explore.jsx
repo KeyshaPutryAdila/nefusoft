@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
+import { mergeAndDeduplicate } from '../utils/apiHelpers';
 
 const Shimmer = () => <div className="absolute top-0 bottom-0 left-0 w-[150%] animate-[shimmer_1.5s_infinite] bg-gradient-to-r from-transparent via-white/5 to-transparent z-10" style={{ transform: 'translate3d(-100%, 0, 0) skewX(-20deg)' }} />;
 
@@ -103,16 +104,24 @@ const Explore = () => {
     const fetchResults = async () => {
       setIsLoading(true);
       try {
-        let url = `/anime/stream/popular`;
         if (query) {
-          url = `/anime/stream/search/${encodeURIComponent(query)}`;
-        } else if (selectedGenres.length > 0) {
-          // API baru: /genres/:slug/:page - pakai genre pertama yg dipilih
-          url = `/anime/stream/genres/${selectedGenres[0]}/${page + 1}`;
+          const [primaryRes, nefuRes] = await Promise.all([
+            fetch(`/anime/stream/search/${encodeURIComponent(query)}`).then(r => r.json()).catch(() => ({ data: [] })),
+            fetch(`https://dev.nefusoft.cloud/search?q=${encodeURIComponent(query)}`).then(r => r.json()).catch(() => ({ data: [] }))
+          ]);
+
+          const primaryData = primaryRes.data || (Array.isArray(primaryRes) ? primaryRes : []);
+          const nefuData = nefuRes.data?.[0]?.result || [];
+          const merged = mergeAndDeduplicate(primaryData, nefuData);
+          if (isMounted) setResults(merged);
+        } else {
+          let url = `/anime/stream/popular`;
+          if (selectedGenres.length > 0) {
+            url = `/anime/stream/genres/${selectedGenres[0]}/${page + 1}`;
+          }
+          const res = await fetch(url).then(r => r.json());
+          if (isMounted) setResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
         }
-        
-        const res = await fetch(url).then(r => r.json());
-        if (isMounted) setResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
       } catch (e) {
         if (isMounted) setResults([]);
       } finally {

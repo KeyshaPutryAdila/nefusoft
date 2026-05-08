@@ -7,7 +7,7 @@ export default async function handler(req, res) {
     const days = schedRes.data?.days || [];
 
     // Flatten semua hari jadi satu list, tambahin field day
-    const allAnime = days.flatMap(d =>
+    const primaryAnime = days.flatMap(d =>
       d.animeList.map(a => ({
         title: a.title,
         poster: a.poster,
@@ -21,7 +21,36 @@ export default async function handler(req, res) {
       }))
     );
 
-    res.json({ status: 200, data: allAnime });
+    // Integrate Nefusoft schedule
+    try {
+      const nefuSchedRes = await fetch('https://dev.nefusoft.cloud/schedule').then(r => r.json());
+      const nefuDays = nefuSchedRes.data || [];
+      const nefuAnime = nefuDays.flatMap(d =>
+        (d.animeList || []).map(a => ({
+          title: a.anime_name,
+          poster: a.cover,
+          slug: (a.link || '').replace(/\/$/, ''),
+          day: d.day,
+          status: 'ONGOING',
+          source: 'nefusoft'
+        }))
+      );
+
+      // Merge: priority to primary
+      const map = new Map();
+      primaryAnime.forEach(a => map.set(a.slug || a.title, a));
+      nefuAnime.forEach(a => {
+        const key = a.slug || a.title;
+        if (!map.has(key)) {
+          map.set(key, a);
+        }
+      });
+
+      res.json({ status: 200, data: Array.from(map.values()) });
+    } catch (nefuError) {
+      // Fallback if Nefusoft fails
+      res.json({ status: 200, data: primaryAnime });
+    }
   } catch (e) {
     res.status(500).json({ error: 'Failed to fetch schedule' });
   }

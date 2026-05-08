@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { mergeAndDeduplicate } from '../utils/apiHelpers';
 
 const Shimmer = () => (
   <div className="absolute top-0 bottom-0 left-0 w-[150%] animate-[shimmer_1.5s_infinite] bg-gradient-to-r from-transparent via-white/5 to-transparent z-10" style={{ transform: 'translate3d(-100%, 0, 0) skewX(-20deg)' }} />
@@ -58,13 +59,17 @@ const Home = () => {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        const [latestRes, popRes] = await Promise.all([
-          fetch('/anime/stream/latest').then(r => r.json()),
-          fetch('/anime/stream/popular').then(r => r.json())
+        const [latestRes, popRes, nefuLatestRes] = await Promise.all([
+          fetch('/anime/stream/latest').then(r => r.json()).catch(() => ({ data: [] })),
+          fetch('/anime/stream/popular').then(r => r.json()).catch(() => ({ data: [] })),
+          fetch('https://dev.nefusoft.cloud/latest?page=1').then(r => r.json()).catch(() => [])
         ]);
         if (!isMounted) return;
 
-        const latestList = Array.isArray(latestRes.data) ? latestRes.data : (Array.isArray(latestRes) ? latestRes : []);
+        const primaryLatest = Array.isArray(latestRes.data) ? latestRes.data : (Array.isArray(latestRes) ? latestRes : []);
+        const nefuLatest = Array.isArray(nefuLatestRes) ? nefuLatestRes : [];
+        const latestList = mergeAndDeduplicate(primaryLatest, nefuLatest);
+
         const popData = Array.isArray(popRes.data) ? popRes.data : (Array.isArray(popRes) ? popRes : []);
         
         const shuffledOngoing = shuffleArray(latestList);
