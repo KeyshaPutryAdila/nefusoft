@@ -58,16 +58,28 @@ const Home = () => {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        const [latestRes, popRes] = await Promise.all([
+        const [latestRes, fallbackLatestRes, popRes] = await Promise.all([
           fetch('/anime/stream/latest').then(r => r.json()),
+          fetch('/api/latest').then(r => r.json()).catch(() => ({ data: [] })),
           fetch('/anime/stream/popular').then(r => r.json())
         ]);
         if (!isMounted) return;
 
         const latestList = Array.isArray(latestRes.data) ? latestRes.data : (Array.isArray(latestRes) ? latestRes : []);
+        const fallbackLatestList = Array.isArray(fallbackLatestRes.data) ? fallbackLatestRes.data : [];
         const popData = Array.isArray(popRes.data) ? popRes.data : (Array.isArray(popRes) ? popRes : []);
         
-        const shuffledOngoing = shuffleArray(latestList);
+        // Merge and remove duplicates by slug
+        const combinedLatest = [...latestList];
+        const latestSlugs = new Set(combinedLatest.map(a => a.slug));
+        fallbackLatestList.forEach(a => {
+          if (!latestSlugs.has(a.slug)) {
+            combinedLatest.push(a);
+            latestSlugs.add(a.slug);
+          }
+        });
+
+        const shuffledOngoing = shuffleArray(combinedLatest);
 
         setSchedule({});
         setOngoing(shuffledOngoing);

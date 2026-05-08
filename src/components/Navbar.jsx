@@ -27,8 +27,25 @@ const Navbar = () => {
       if (searchQuery.length > 2) {
         setIsLiveLoading(true);
         try {
-          const res = await fetch(`/anime/stream/search/${encodeURIComponent(searchQuery)}`).then(r => r.json());
-          setLiveResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
+          const [primaryRes, fallbackRes] = await Promise.all([
+            fetch(`/anime/stream/search/${encodeURIComponent(searchQuery)}`).then(r => r.json()).catch(() => ({ data: [] })),
+            fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`).then(r => r.json()).catch(() => ({ data: [] }))
+          ]);
+
+          const primaryList = Array.isArray(primaryRes.data) ? primaryRes.data : (Array.isArray(primaryRes) ? primaryRes : []);
+          const fallbackList = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+
+          const combined = [...primaryList];
+          const slugs = new Set(combined.map(a => a.slug));
+
+          fallbackList.forEach(a => {
+            if (!slugs.has(a.slug)) {
+              combined.push(a);
+              slugs.add(a.slug);
+            }
+          });
+
+          setLiveResults(combined);
         } catch (e) {
           setLiveResults([]);
         }
@@ -53,6 +70,8 @@ const Navbar = () => {
     { path: '/explore', label: 'Explore', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/> },
     { path: '/history', label: 'History', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/> },
     { path: '/ongoing', label: 'Ongoing', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/> },
+    { path: '/movies', label: 'Movies', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/> },
+    { path: '/anime-list', label: 'List', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h7"/> },
     { path: '/schedule', label: 'Schedule', icon: <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/> }
   ];
 

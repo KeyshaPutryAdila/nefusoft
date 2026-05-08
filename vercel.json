@@ -5,7 +5,11 @@
       "destination": "https://www.sankavollerei.com/anime/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/api/:path*",
+      "destination": "/api/:path*"
+    },
+    {
+      "source": "/((?!api|anime).*)",
       "destination": "/index.html"
     }
   ]

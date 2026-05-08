@@ -9,7 +9,7 @@ export default defineConfig({
       '/anime': {
         target: 'https://www.sankavollerei.com',
         changeOrigin: true,
-      }
+      },
     }
   }
 })
