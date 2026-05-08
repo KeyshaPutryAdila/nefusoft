@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { normalizeAnime } from '../utils/apiHelpers';
 
 const ShimmerEffect = () => (
   <div className="absolute top-0 bottom-0 left-0 w-[150%] animate-[shimmer_1.5s_infinite] bg-gradient-to-r from-transparent via-white/5 to-transparent z-10" style={{ transform: 'translate3d(-100%, 0, 0) skewX(-20deg)' }} />
@@ -59,6 +60,8 @@ const Watch = () => {
   const [nextSlug, setNextSlug] = useState(null);
   const [prevSlug, setPrevSlug] = useState(null);
   const [selectedServer, setSelectedServer] = useState(null);
+  const [availableResolutions, setAvailableResolutions] = useState([]);
+  const [selectedResolution, setSelectedResolution] = useState('720p');
   const [recommendations, setRecommendations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEpLoading, setIsEpLoading] = useState(false);
@@ -86,16 +89,34 @@ const Watch = () => {
     });
   };
 
-  const applyEpData = (epData, epSlug) => {
-    const streamList = epData.stream_links || epData.server || [];
-    const dlList = epData.download_links || [];
-    const svrs = streamList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Server ' + (i + 1), link: s.url || s.link || '' }));
-    const dls = dlList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Download ' + (i + 1), link: s.url || s.link || '' }));
-    setServers(svrs);
-    setDownloadServers(dls);
-    setSelectedServer(svrs[0] || null);
-    setNextSlug(epData.next_slug || null);
-    setPrevSlug(epData.prev_slug || null);
+  const applyEpData = (epData, epSlug, source = 'primary') => {
+    if (source === 'nefusoft') {
+      const data = epData.data?.[0] || {};
+      setAvailableResolutions(data.reso || []);
+      const streamList = data.stream || [];
+      const svrs = streamList.map((s, i) => ({
+        id: s.id || String(i),
+        server: (s.reso || '') + ' - Provide ' + (s.provide || (i + 1)),
+        link: s.link || '',
+        reso: s.reso
+      }));
+      setServers(svrs);
+      setDownloadServers([]); // Nefusoft logic doesn't explicitly separate DL links in this endpoint
+      setSelectedServer(svrs.find(s => s.reso === selectedResolution) || svrs[0] || null);
+
+      // Handle navigation for nefusoft if possible, but the API doesn't provide prev/next slugs in episode endpoint
+      // We might need to derive them from the episode list in the anime detail
+    } else {
+      const streamList = epData.stream_links || epData.server || [];
+      const dlList = epData.download_links || [];
+      const svrs = streamList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Server ' + (i + 1), link: s.url || s.link || '' }));
+      const dls = dlList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Download ' + (i + 1), link: s.url || s.link || '' }));
+      setServers(svrs);
+      setDownloadServers(dls);
+      setSelectedServer(svrs[0] || null);
+      setNextSlug(epData.next_slug || null);
+      setPrevSlug(epData.prev_slug || null);
+    }
     setCurrentEpId(epSlug);
   };
 
@@ -139,7 +160,7 @@ const Watch = () => {
       try {
         // ✅ Semua fetch jalan parallel, Jikan ga nambah loading time
         const [animeRes, popularRes, epRes, jikanRes] = await Promise.all([
-          fetch(`/anime/stream/anime/${animeSlug}`).then(r => r.json()),
+          fetch(`/anime/stream/anime/${animeSlug}`).then(r => r.json()).catch(() => null),
           fetch('/anime/stream/popular').then(r => r.json()).catch(() => ({ data: [] })),
           isEpisodeSlug
             ? fetch(`/anime/stream/episode/${slug}`).then(r => r.json()).catch(() => null)
@@ -148,7 +169,24 @@ const Watch = () => {
             .then(r => r.json()).catch(() => ({ data: [] })),
         ]);
 
-        const data = animeRes.data || animeRes;
+        let data = animeRes?.data || animeRes;
+        let currentSource = 'primary';
+
+        // FALLBACK TO NEFUSOFT
+        if (!data || data.status === 404 || data.error) {
+          const nefuDetailRes = await fetch(`https://dev.nefusoft.cloud/detail?url=${animeSlug}/`).then(r => r.json()).catch(() => null);
+          if (nefuDetailRes?.data?.[0]) {
+            data = normalizeAnime(nefuDetailRes.data[0], 'nefusoft');
+            currentSource = 'nefusoft';
+
+            // If it was an episode slug, fetch nefusoft episode
+            if (isEpisodeSlug) {
+              const nefuEpRes = await fetch(`https://dev.nefusoft.cloud/episode?url=${slug}/&reso=${selectedResolution}`).then(r => r.json()).catch(() => null);
+              if (nefuEpRes) applyEpData(nefuEpRes, slug, 'nefusoft');
+            }
+          }
+        }
+
         if (data) {
           // ✅ Ambil data Jikan untuk field yang kosong
           const jikan = extractJikanData(jikanRes, data.title);
@@ -160,45 +198,73 @@ const Watch = () => {
             year: data.year || jikan.year || null,
             day: data.day || jikan.day || null,
             status: data.status || jikan.status || null, 
-            type: data.type || jikan.type || null,             // ← tambah
+            type: data.type || jikan.type || null,
             aired_start: data.aired_start || jikan.aired_start || null,
           };
 
           setAnime(mergedData);
 
-          const epList = data.episodes || data.episode_list || [];
-          const normalizedEps = epList.map((ep, i) => {
-            const s = ep.eps_slug || ep.slug || ep.id || '';
-            const num = ep.eps_title?.match(/(\d+)$/)?.[1] || s.match(/-episode-(\d+)$/)?.[1] || String(i + 1);
-            return { id: s, slug: s, index: parseInt(num), title: ep.eps_title || '' };
-          });
-          setEpisodes(normalizedEps);
+          if (currentSource === 'nefusoft') {
+            const epList = animeRes?.data?.[0]?.chapter || data.chapter || [];
+            const normalizedEps = epList.map((ep, i) => {
+              const s = (ep.url || '').replace(/\/$/, '');
+              const num = ep.ch?.match(/(\d+)/)?.[1] || String(epList.length - i);
+              return { id: s, slug: s, index: parseInt(num), title: ep.ch || '' };
+            }).reverse();
+            setEpisodes(normalizedEps);
+
+            // Handle prev/next slugs for nefusoft from episode list
+            const currentIdx = normalizedEps.findIndex(e => e.slug === slug);
+            if (currentIdx !== -1) {
+              setPrevSlug(normalizedEps[currentIdx - 1]?.slug || null);
+              setNextSlug(normalizedEps[currentIdx + 1]?.slug || null);
+            }
+
+            if (!isEpisodeSlug && normalizedEps.length > 0) {
+              const firstEp = normalizedEps[0];
+              navigate(`/anime/${firstEp.slug}`, { replace: true });
+              setIsEpLoading(true);
+              try {
+                const epRes = await fetch(`https://dev.nefusoft.cloud/episode?url=${firstEp.slug}/&reso=${selectedResolution}`).then(r => r.json());
+                applyEpData(epRes, firstEp.slug, 'nefusoft');
+              } catch(e) {}
+              setIsEpLoading(false);
+            }
+          } else {
+            const epList = data.episodes || data.episode_list || [];
+            const normalizedEps = epList.map((ep, i) => {
+              const s = ep.eps_slug || ep.slug || ep.id || '';
+              const num = ep.eps_title?.match(/(\d+)$/)?.[1] || s.match(/-episode-(\d+)$/)?.[1] || String(i + 1);
+              return { id: s, slug: s, index: parseInt(num), title: ep.eps_title || '' };
+            });
+            setEpisodes(normalizedEps);
+
+            // Episode slug langsung → apply
+            if (isEpisodeSlug && epRes) {
+              const epData = epRes.data || epRes;
+              if (epData) applyEpData(epData, slug, 'primary');
+            }
+
+            // Anime slug murni → fetch eps pertama dari list, update URL
+            if (!isEpisodeSlug && normalizedEps.length > 0) {
+              const firstEp = normalizedEps[0];
+              const firstEpSlug = firstEp.slug || `${animeSlug}-episode-${firstEp.index}`;
+              navigate(`/anime/${firstEpSlug}`, { replace: true });
+              setIsEpLoading(true);
+              try {
+                const firstEpRes = await fetch(`/anime/stream/episode/${firstEpSlug}`).then(r => r.json());
+                const epData = firstEpRes.data || firstEpRes;
+                if (epData) applyEpData(epData, firstEpSlug, 'primary');
+              } catch (e) {}
+              setIsEpLoading(false);
+            }
+          }
 
           updateMetaTags(
             `Tonton ${data.title} - NefuSoft`,
             data.synopsis ? data.synopsis.substring(0, 150) + '...' : 'Streaming anime subtitle Indonesia gratis.',
             data.poster
           );
-
-          // Episode slug langsung → apply
-          if (isEpisodeSlug && epRes) {
-            const epData = epRes.data || epRes;
-            if (epData) applyEpData(epData, slug);
-          }
-
-          // Anime slug murni → fetch eps pertama dari list, update URL
-          if (!isEpisodeSlug && normalizedEps.length > 0) {
-            const firstEp = normalizedEps[0];
-            const firstEpSlug = firstEp.slug || `${animeSlug}-episode-${firstEp.index}`;
-            navigate(`/anime/${firstEpSlug}`, { replace: true });
-            setIsEpLoading(true);
-            try {
-              const firstEpRes = await fetch(`/anime/stream/episode/${firstEpSlug}`).then(r => r.json());
-              const epData = firstEpRes.data || firstEpRes;
-              if (epData) applyEpData(epData, firstEpSlug);
-            } catch (e) {}
-            setIsEpLoading(false);
-          }
         }
 
         const recData = popularRes.data || popularRes || [];
@@ -226,11 +292,34 @@ const Watch = () => {
     setServers([]);
     setSelectedServer(null);
     try {
-      const res = await fetch(`/anime/stream/episode/${epSlug}`).then(r => r.json());
-      const epData = res.data || res;
-      if (epData) applyEpData(epData, epSlug);
+      if (anime?.source === 'nefusoft') {
+        const res = await fetch(`https://dev.nefusoft.cloud/episode?url=${epSlug}/&reso=${selectedResolution}`).then(r => r.json());
+        applyEpData(res, epSlug, 'nefusoft');
+
+        const currentIdx = episodes.findIndex(e => e.slug === epSlug);
+        if (currentIdx !== -1) {
+          setPrevSlug(episodes[currentIdx - 1]?.slug || null);
+          setNextSlug(episodes[currentIdx + 1]?.slug || null);
+        }
+      } else {
+        const res = await fetch(`/anime/stream/episode/${epSlug}`).then(r => r.json());
+        const epData = res.data || res;
+        if (epData) applyEpData(epData, epSlug, 'primary');
+      }
     } catch (e) {}
     setIsEpLoading(false);
+  };
+
+  const changeResolution = async (reso) => {
+    setSelectedResolution(reso);
+    if (anime?.source === 'nefusoft' && currentEpId) {
+      setIsEpLoading(true);
+      try {
+        const res = await fetch(`https://dev.nefusoft.cloud/episode?url=${currentEpId}/&reso=${reso}`).then(r => r.json());
+        applyEpData(res, currentEpId, 'nefusoft');
+      } catch(e) {}
+      setIsEpLoading(false);
+    }
   };
 
   const handlePrev = () => { if (prevSlug) changeEpisode({ slug: prevSlug }); };
@@ -319,6 +408,28 @@ const Watch = () => {
                 )}
               </div>
             </div>
+
+            {/* Resolution selector (Nefusoft) */}
+            {availableResolutions.length > 0 && (
+              <div className="bg-[#16161a] border border-white/5 rounded-sm p-3 md:p-4 mb-3 shadow-xl">
+                <p className="text-white/40 text-[10px] font-black uppercase tracking-widest mb-2">Pilih Kualitas</p>
+                <div className="flex flex-wrap gap-2">
+                  {availableResolutions.map(r => (
+                    <button
+                      key={r}
+                      onClick={() => changeResolution(r)}
+                      className={`px-3 py-1.5 rounded-sm text-xs font-black uppercase tracking-wider transition-all border ${
+                        selectedResolution === r
+                          ? 'bg-[#F6CF80] text-black border-[#F6CF80]'
+                          : 'bg-transparent text-white/60 border-white/10 hover:border-white/30 hover:text-white'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Server selector */}
             {servers.length > 1 && (
