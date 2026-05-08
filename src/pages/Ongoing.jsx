@@ -40,8 +40,25 @@ const Ongoing = () => {
     const fetchPage = async () => {
       setIsLoading(true);
       try {
-        const res = await fetch('/anime/stream/latest').then(r => r.json());
-        if (isMounted) setResults(res.data ||[]);
+        const [res, fallbackRes] = await Promise.all([
+          fetch('/anime/stream/latest').then(r => r.json()),
+          fetch('/api/latest').then(r => r.json()).catch(() => ({ data: [] }))
+        ]);
+
+        const latestList = Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+        const fallbackList = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+
+        // Merge and remove duplicates by slug
+        const combined = [...latestList];
+        const slugs = new Set(combined.map(a => a.slug));
+        fallbackList.forEach(a => {
+          if (!slugs.has(a.slug)) {
+            combined.push(a);
+            slugs.add(a.slug);
+          }
+        });
+
+        if (isMounted) setResults(combined);
       } catch (e) {
         if (isMounted) setResults([]);
       } finally {

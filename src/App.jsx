@@ -6,6 +6,8 @@ const Home = lazy(() => import('./pages/Home'));
 const Explore = lazy(() => import('./pages/Explore'));
 const Ongoing = lazy(() => import('./pages/Ongoing'));
 const Schedule = lazy(() => import('./pages/Schedule'));
+const Movies = lazy(() => import('./pages/Movies'));
+const AnimeList = lazy(() => import('./pages/AnimeList'));
 const Watch = lazy(() => import('./pages/Watch'));
 const History = lazy(() => import('./pages/History'));
 
@@ -20,6 +22,8 @@ function App() {
           <Route path="/history" element={<History />} />
           <Route path="/ongoing" element={<Ongoing />} />
           <Route path="/schedule" element={<Schedule />} />
+          <Route path="/movies" element={<Movies />} />
+          <Route path="/anime-list" element={<AnimeList />} />
           <Route path="/anime/:slug/:episode?" element={<Watch />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Routes>
