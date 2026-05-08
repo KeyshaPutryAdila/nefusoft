@@ -27,8 +27,25 @@ const Navbar = () => {
       if (searchQuery.length > 2) {
         setIsLiveLoading(true);
         try {
-          const res = await fetch(`/anime/stream/search/${encodeURIComponent(searchQuery)}`).then(r => r.json());
-          setLiveResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
+          const [primaryRes, fallbackRes] = await Promise.all([
+            fetch(`/anime/stream/search/${encodeURIComponent(searchQuery)}`).then(r => r.json()).catch(() => ({ data: [] })),
+            fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`).then(r => r.json()).catch(() => ({ data: [] }))
+          ]);
+
+          const primaryList = Array.isArray(primaryRes.data) ? primaryRes.data : (Array.isArray(primaryRes) ? primaryRes : []);
+          const fallbackList = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+
+          const combined = [...primaryList];
+          const slugs = new Set(combined.map(a => a.slug));
+
+          fallbackList.forEach(a => {
+            if (!slugs.has(a.slug)) {
+              combined.push(a);
+              slugs.add(a.slug);
+            }
+          });
+
+          setLiveResults(combined);
         } catch (e) {
           setLiveResults([]);
         }

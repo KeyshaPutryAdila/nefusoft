@@ -37,14 +37,16 @@ export const normalizeEpisode = (ep) => {
   if (!ep) return null;
 
   const streamLinks = (ep.stream || []).map(s => ({
-    server: `Server ${s.reso || ''} (${s.id})`,
-    url: s.link
+    server: s.reso || 'Server',
+    url: s.link,
+    id: s.id,
+    provide: s.provide
   }));
 
   return {
     id: ep.episode_id || '',
     server: streamLinks,
-    // Add other fields as needed
+    resolutions: ep.reso || []
   };
 };
 

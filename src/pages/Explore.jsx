@@ -103,16 +103,33 @@ const Explore = () => {
     const fetchResults = async () => {
       setIsLoading(true);
       try {
-        let url = `/anime/stream/popular`;
         if (query) {
-          url = `/anime/stream/search/${encodeURIComponent(query)}`;
-        } else if (selectedGenres.length > 0) {
-          // API baru: /genres/:slug/:page - pakai genre pertama yg dipilih
-          url = `/anime/stream/genres/${selectedGenres[0]}/${page + 1}`;
+          const [primaryRes, fallbackRes] = await Promise.all([
+            fetch(`/anime/stream/search/${encodeURIComponent(query)}`).then(r => r.json()).catch(() => ({ data: [] })),
+            fetch(`/api/search?q=${encodeURIComponent(query)}`).then(r => r.json()).catch(() => ({ data: [] }))
+          ]);
+
+          if (!isMounted) return;
+          const primaryList = Array.isArray(primaryRes.data) ? primaryRes.data : (Array.isArray(primaryRes) ? primaryRes : []);
+          const fallbackList = Array.isArray(fallbackRes.data) ? fallbackRes.data : [];
+
+          const combined = [...primaryList];
+          const slugs = new Set(combined.map(a => a.slug));
+          fallbackList.forEach(a => {
+            if (!slugs.has(a.slug)) {
+              combined.push(a);
+              slugs.add(a.slug);
+            }
+          });
+          setResults(combined);
+        } else {
+          let url = `/anime/stream/popular`;
+          if (selectedGenres.length > 0) {
+            url = `/anime/stream/genres/${selectedGenres[0]}/${page + 1}`;
+          }
+          const res = await fetch(url).then(r => r.json());
+          if (isMounted) setResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
         }
-        
-        const res = await fetch(url).then(r => r.json());
-        if (isMounted) setResults(Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []));
       } catch (e) {
         if (isMounted) setResults([]);
       } finally {

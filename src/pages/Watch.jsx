@@ -60,6 +60,8 @@ const Watch = () => {
   const [nextSlug, setNextSlug] = useState(null);
   const [prevSlug, setPrevSlug] = useState(null);
   const [selectedServer, setSelectedServer] = useState(null);
+  const [resolutions, setResolutions] = useState([]);
+  const [currentRes, setCurrentRes] = useState('720p');
   const [recommendations, setRecommendations] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isEpLoading, setIsEpLoading] = useState(false);
@@ -90,13 +92,14 @@ const Watch = () => {
   const applyEpData = (epData, epSlug) => {
     const streamList = epData.stream_links || epData.server || [];
     const dlList = epData.download_links || [];
-    const svrs = streamList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Server ' + (i + 1), link: s.url || s.link || '' }));
-    const dls = dlList.map((s, i) => ({ id: s.server || String(i), server: s.server || 'Download ' + (i + 1), link: s.url || s.link || '' }));
+    const svrs = streamList.map((s, i) => ({ id: s.id || s.server || String(i), server: s.server || 'Server ' + (i + 1), link: s.url || s.link || '' }));
+    const dls = dlList.map((s, i) => ({ id: s.id || s.server || String(i), server: s.server || 'Download ' + (i + 1), link: s.url || s.link || '' }));
     setServers(svrs);
     setDownloadServers(dls);
     setSelectedServer(svrs[0] || null);
-    setNextSlug(epData.next_slug || null);
-    setPrevSlug(epData.prev_slug || null);
+    setResolutions(epData.resolutions || []);
+    if (epData.next_slug) setNextSlug(epData.next_slug);
+    if (epData.prev_slug) setPrevSlug(epData.prev_slug);
     setCurrentEpId(epSlug);
   };
 
@@ -246,19 +249,20 @@ const Watch = () => {
   }, [animeSlug]);
 
   // Fetch episode saat ganti episode
-  const changeEpisode = async (epObj) => {
-    const epSlug = epObj.slug || `${animeSlug}-episode-${epObj.index}`;
-    navigate(`/anime/${epSlug}`, { replace: true });
+  const changeEpisode = async (epObj, reso = currentRes) => {
+    const epSlug = epObj.slug || currentEpId;
+    if (epObj.slug) navigate(`/anime/${epSlug}`, { replace: true });
     setIsEpLoading(true);
     setServers([]);
     setSelectedServer(null);
     try {
       const epUrl = dataSource === 'fallback'
-        ? `/api/episode?url=${epSlug}`
+        ? `/api/episode?url=${epSlug}&reso=${reso}`
         : `/anime/stream/episode/${epSlug}`;
       const res = await fetch(epUrl).then(r => r.json());
       const epData = res.data || res;
       if (epData) applyEpData(epData, epSlug);
+      setCurrentRes(reso);
     } catch (e) {}
     setIsEpLoading(false);
   };
@@ -350,8 +354,30 @@ const Watch = () => {
               </div>
             </div>
 
+            {/* Resolution selector (fallback source only) */}
+            {dataSource === 'fallback' && resolutions.length > 0 && (
+              <div className="bg-[#16161a] border border-white/5 rounded-sm p-3 md:p-4 mb-3 shadow-xl">
+                <p className="text-white/40 text-[10px] font-black uppercase tracking-widest mb-2">Pilih Resolusi</p>
+                <div className="flex flex-wrap gap-2">
+                  {resolutions.map(r => (
+                    <button
+                      key={r}
+                      onClick={() => changeEpisode({}, r)}
+                      className={`px-3 py-1.5 rounded-sm text-xs font-black uppercase tracking-wider transition-all border ${
+                        currentRes === r
+                          ? 'bg-[#F6CF80] text-black border-[#F6CF80]'
+                          : 'bg-transparent text-white/60 border-white/10 hover:border-white/30 hover:text-white'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Server selector */}
-            {servers.length > 1 && (
+            {servers.length > 0 && (
               <div className="bg-[#16161a] border border-white/5 rounded-sm p-3 md:p-4 mb-3 shadow-xl">
                 <p className="text-white/40 text-[10px] font-black uppercase tracking-widest mb-2">Pilih Server</p>
                 <div className="flex flex-wrap gap-2">
