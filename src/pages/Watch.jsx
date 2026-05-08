@@ -52,6 +52,7 @@ const Watch = () => {
   const navigate = useNavigate();
 
   const [anime, setAnime] = useState(null);
+  const [dataSource, setDataSource] = useState('primary');
   const [episodes, setEpisodes] = useState([]);
   const [currentEpId, setCurrentEpId] = useState(null);
   const [servers, setServers] = useState([]);
@@ -148,7 +149,24 @@ const Watch = () => {
             .then(r => r.json()).catch(() => ({ data: [] })),
         ]);
 
-        const data = animeRes.data || animeRes;
+        let data = animeRes.data || animeRes;
+        let isFallback = false;
+
+        // Fallback logic if primary API fails or returns no data
+        if (!data || (animeRes.status && animeRes.status !== 200)) {
+          const searchRes = await fetch(`/api/search?q=${jikanQuery}`).then(r => r.json()).catch(() => ({ data: [] }));
+          const searchResults = searchRes.data || [];
+          if (searchResults.length > 0) {
+            const bestMatch = searchResults[0];
+            const detailRes = await fetch(`/api/detail?url=${bestMatch.slug}`).then(r => r.json()).catch(() => null);
+            if (detailRes && detailRes.data) {
+              data = detailRes.data;
+              isFallback = true;
+              setDataSource('fallback');
+            }
+          }
+        }
+
         if (data) {
           // ✅ Ambil data Jikan untuk field yang kosong
           const jikan = extractJikanData(jikanRes, data.title);
@@ -167,11 +185,13 @@ const Watch = () => {
           setAnime(mergedData);
 
           const epList = data.episodes || data.episode_list || [];
-          const normalizedEps = epList.map((ep, i) => {
-            const s = ep.eps_slug || ep.slug || ep.id || '';
-            const num = ep.eps_title?.match(/(\d+)$/)?.[1] || s.match(/-episode-(\d+)$/)?.[1] || String(i + 1);
-            return { id: s, slug: s, index: parseInt(num), title: ep.eps_title || '' };
-          });
+          const normalizedEps = isFallback
+            ? epList
+            : epList.map((ep, i) => {
+              const s = ep.eps_slug || ep.slug || ep.id || '';
+              const num = ep.eps_title?.match(/(\d+)$/)?.[1] || s.match(/-episode-(\d+)$/)?.[1] || String(i + 1);
+              return { id: s, slug: s, index: parseInt(num), title: ep.eps_title || '' };
+            });
           setEpisodes(normalizedEps);
 
           updateMetaTags(
@@ -180,22 +200,29 @@ const Watch = () => {
             data.poster
           );
 
-          // Episode slug langsung → apply
-          if (isEpisodeSlug && epRes) {
-            const epData = epRes.data || epRes;
-            if (epData) applyEpData(epData, slug);
+          // Find current episode to load
+          let targetEp = null;
+          if (isEpisodeSlug) {
+            const epNum = slug.match(/-episode-(\d+)$/)?.[1];
+            targetEp = normalizedEps.find(e => e.index === parseInt(epNum)) || normalizedEps[normalizedEps.length - 1];
+          } else {
+            targetEp = normalizedEps[0];
           }
 
-          // Anime slug murni → fetch eps pertama dari list, update URL
-          if (!isEpisodeSlug && normalizedEps.length > 0) {
-            const firstEp = normalizedEps[0];
-            const firstEpSlug = firstEp.slug || `${animeSlug}-episode-${firstEp.index}`;
-            navigate(`/anime/${firstEpSlug}`, { replace: true });
+          if (targetEp) {
+            const epSlug = targetEp.slug;
+            if (slug !== epSlug) {
+              navigate(`/anime/${epSlug}`, { replace: true });
+            }
+            setCurrentEpId(epSlug);
             setIsEpLoading(true);
             try {
-              const firstEpRes = await fetch(`/anime/stream/episode/${firstEpSlug}`).then(r => r.json());
-              const epData = firstEpRes.data || firstEpRes;
-              if (epData) applyEpData(epData, firstEpSlug);
+              const epUrl = isFallback
+                ? `/api/episode?url=${epSlug}`
+                : `/anime/stream/episode/${epSlug}`;
+              const res = await fetch(epUrl).then(r => r.json());
+              const epData = res.data || res;
+              if (epData) applyEpData(epData, epSlug);
             } catch (e) {}
             setIsEpLoading(false);
           }
@@ -226,7 +253,10 @@ const Watch = () => {
     setServers([]);
     setSelectedServer(null);
     try {
-      const res = await fetch(`/anime/stream/episode/${epSlug}`).then(r => r.json());
+      const epUrl = dataSource === 'fallback'
+        ? `/api/episode?url=${epSlug}`
+        : `/anime/stream/episode/${epSlug}`;
+      const res = await fetch(epUrl).then(r => r.json());
       const epData = res.data || res;
       if (epData) applyEpData(epData, epSlug);
     } catch (e) {}
